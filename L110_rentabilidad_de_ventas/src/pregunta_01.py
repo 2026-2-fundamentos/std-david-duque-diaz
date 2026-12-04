@@ -1,3 +1,5 @@
+import os
+
 import pandas as pd
 
 
@@ -50,4 +52,82 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    # El archivo usa ";" como separador y "," como separador decimal.
+    df = pd.read_csv(
+        "data/superstore_orders.csv.gz", sep=";", decimal=",", encoding="utf-8-sig"
+    )
+    df["is_loss"] = df["Profit"] < 0
+    df["loss"] = df["Profit"].where(df["is_loss"], 0).abs()
+
+    def summarize(grouped):
+        """Calcula los indicadores de rentabilidad para cada grupo."""
+        result = grouped.agg(
+            lines=("Sales", "size"),
+            orders=("Order ID", "nunique"),
+            sales=("Sales", "sum"),
+            profit=("Profit", "sum"),
+            loss_lines=("is_loss", "sum"),
+            loss_line_rate=("is_loss", "mean"),
+            lost_profit=("loss", "sum"),
+        )
+        result["profit_margin"] = result["profit"] / result["sales"]
+        return result.round(4)
+
+    # 1. Resumen general (una sola fila): todas las líneas en un mismo grupo.
+    summary = summarize(df.groupby(lambda _: 0))
+    summary = summary[
+        [
+            "lines",
+            "orders",
+            "sales",
+            "profit",
+            "profit_margin",
+            "loss_lines",
+            "loss_line_rate",
+            "lost_profit",
+        ]
+    ].reset_index(drop=True)
+
+    # 2. Resumen por rango de descuento, en el orden definido.
+    bands = ["0%", "1%-5%", "6%-10%", "más de 10%"]
+    df["discount_band"] = pd.cut(
+        df["Discount"], bins=[-float("inf"), 0, 0.05, 0.10, float("inf")], labels=bands
+    )
+    discounts = summarize(df.groupby("discount_band", observed=False)).reset_index()
+    discounts["discount_band"] = discounts["discount_band"].astype(str)
+    discounts = discounts[
+        [
+            "discount_band",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "loss_line_rate",
+            "lost_profit",
+        ]
+    ]
+
+    # 3. Segmento–categoría con más utilidad perdida (mínimo 100 líneas).
+    segments = summarize(
+        df.groupby(["Customer Segment", "Product Category"])
+    ).reset_index()
+    segments = segments[segments["lines"] >= 100]
+    segments = segments.sort_values("lost_profit", ascending=False).head(5)
+    segments = segments[
+        [
+            "Customer Segment",
+            "Product Category",
+            "lines",
+            "sales",
+            "profit",
+            "profit_margin",
+            "lost_profit",
+        ]
+    ].reset_index(drop=True)
+
+    os.makedirs("submission", exist_ok=True)
+    summary.to_csv("submission/profitability_summary.csv", index=False)
+    discounts.to_csv("submission/discount_summary.csv", index=False)
+    segments.to_csv("submission/priority_segments.csv", index=False)
+
+    return summary, discounts, segments
