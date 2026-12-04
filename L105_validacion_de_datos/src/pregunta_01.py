@@ -1,3 +1,9 @@
+import json
+import os
+
+import pandas as pd
+
+
 def main():
     """
     Antes de limpiar o analizar un conjunto de datos, un analista debe
@@ -48,4 +54,64 @@ def main():
         }
     """
 
-    raise NotImplementedError
+    required_columns = [
+        "supplier_id",
+        "supplier",
+        "country",
+        "city",
+        "purchase_date",
+        "amount",
+        "discount",
+        "weight",
+        "units",
+        "unit_price",
+        "contact_email",
+    ]
+
+    # Se lee todo como texto y sin convertir "N/A" ni vacíos en NaN, para no
+    # alterar ningún valor del archivo.
+    df = pd.read_csv(
+        "data/ventas.csv.gz",
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+    )
+    df.columns = (
+        df.columns.str.replace("﻿", "", regex=False)
+        .str.strip()
+        .str.lower()
+        .str.replace(" ", "_", regex=False)
+    )
+
+    is_missing = df.apply(lambda column: column.str.strip().isin(["", "N/A"]))
+
+    email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    emails = df["contact_email"].str.strip()
+    invalid_emails = ~emails.str.match(email_pattern)
+
+    units = pd.to_numeric(df["units"].str.strip(), errors="coerce")
+    units = units[~is_missing["units"] & units.notna()]
+    invalid_units = (units <= 0) | (units % 1 != 0)
+
+    report = {
+        "row_count": len(df),
+        "column_count": df.shape[1],
+        "missing_required_columns": sorted(set(required_columns) - set(df.columns)),
+        "unexpected_columns": sorted(set(df.columns) - set(required_columns)),
+        "duplicate_row_count": int(df.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(
+            df["supplier_id"].duplicated(keep=False).sum()
+        ),
+        "missing_value_count_by_column": {
+            column: int(count) for column, count in is_missing.sum().items()
+        },
+        "invalid_email_count": int(invalid_emails.sum()),
+        "invalid_unit_count": int(invalid_units.sum()),
+        "country_values": sorted(df["country"].unique().tolist()),
+    }
+
+    os.makedirs("submission", exist_ok=True)
+    with open("submission/data_quality_report.json", "w", encoding="utf-8") as file:
+        json.dump(report, file, indent=2, ensure_ascii=False)
+
+    return report
