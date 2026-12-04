@@ -1,3 +1,7 @@
+import csv
+import gzip
+
+
 def pregunta_09():
     """
     Cuente cuántas veces aparece cada clave en la quinta columna (`metrics`)
@@ -9,4 +13,12 @@ def pregunta_09():
         {"aaa": 13, "bbb": 16, "ccc": 23, ...}
     """
 
-    raise NotImplementedError
+    with gzip.open("data/data.csv.gz", "rt", encoding="utf-8") as file:
+        rows = list(csv.reader(file, delimiter="\t"))
+
+    counts = {}
+    for row in rows:
+        for pair in row[4].split(","):
+            key = pair.split(":")[0]
+            counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))

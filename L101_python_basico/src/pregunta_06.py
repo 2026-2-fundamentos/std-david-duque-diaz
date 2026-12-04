@@ -1,3 +1,7 @@
+import csv
+import gzip
+
+
 def pregunta_06():
     """
     La quinta columna (`metrics`) contiene pares `clave:valor` separados por
@@ -13,4 +17,12 @@ def pregunta_06():
         [("aaa", 1, 9), ("bbb", 1, 9), ...]
     """
 
-    raise NotImplementedError
+    with gzip.open("data/data.csv.gz", "rt", encoding="utf-8") as file:
+        rows = list(csv.reader(file, delimiter="\t"))
+
+    values = {}
+    for row in rows:
+        for pair in row[4].split(","):
+            key, value = pair.split(":")
+            values.setdefault(key, []).append(int(value))
+    return [(key, min(v), max(v)) for key, v in sorted(values.items())]
